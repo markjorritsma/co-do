@@ -4,18 +4,14 @@ from http.server import ThreadingHTTPServer,SimpleHTTPRequestHandler
 from http import cookies
 from urllib.parse import urlparse,parse_qs
 DB=os.getenv('CODO_DB',str(Path(__file__).parent/'data'/'codo.db'));PORT=int(os.getenv('CODO_PORT','8080'));STATIC=Path(__file__).parent/'static'
-ADMIN=os.getenv('CODO_ADMIN_USER','admin');ADMINPW=os.getenv('CODO_ADMIN_PASSWORD','ChangeThisImmediately!');SECRET=os.getenv('CODO_SECRET','development-secret-change-me').encode();Path(DB).parent.mkdir(parents=True,exist_ok=True)
-# Open a SQLite connection with row access, foreign keys and WAL journaling.
+ADMIN=os.getenv('CODO_ADMIN_USER','admin');ADMINPW=os.getenv('CODO_ADMIN_PASSWORD','ChangeThisImmediately!');Path(DB).parent.mkdir(parents=True,exist_ok=True)
 def con():
  c=sqlite3.connect(DB);c.row_factory=sqlite3.Row;c.execute('PRAGMA foreign_keys=ON');c.execute('PRAGMA journal_mode=WAL');return c
-# Salt and hash a password using PBKDF2-HMAC-SHA256.
 def phash(p,s=None):
  s=s or secrets.token_hex(16);return s+'$'+hashlib.pbkdf2_hmac('sha256',p.encode(),s.encode(),240000).hex()
-# Compare a supplied password with its stored salted hash.
 def pcheck(p,h):
  try:s,x=h.split('$');return hmac.compare_digest(x,hashlib.pbkdf2_hmac('sha256',p.encode(),s.encode(),240000).hex())
  except:return False
-# Create database tables, triggers, indexes, and apply compatible schema migrations.
 def init():
  with con() as c:
   c.executescript('''CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,username TEXT UNIQUE NOT NULL,display_name TEXT NOT NULL,password_hash TEXT NOT NULL,is_admin INTEGER DEFAULT 0,active INTEGER DEFAULT 1,created_at INTEGER NOT NULL);
@@ -47,36 +43,26 @@ CREATE INDEX IF NOT EXISTS idx_tasks_list ON tasks(list_id);CREATE INDEX IF NOT 
   if 'deleted_at' not in lcols:c.execute('ALTER TABLE lists ADD COLUMN deleted_at INTEGER')
   if not c.execute('SELECT 1 FROM users').fetchone():
    n=int(time.time());u=c.execute('INSERT INTO users(username,display_name,password_hash,is_admin,created_at) VALUES(?,?,?,?,?)',(ADMIN,ADMIN,phash(ADMINPW),1,n)).lastrowid;l=c.execute('INSERT INTO lists(name,owner_id,created_at) VALUES(?,?,?)',('Taken',u,n)).lastrowid;c.execute('INSERT INTO list_members VALUES(?,?,?)',(l,u,'owner'))
-# Decode a JSON request body; return an empty object for invalid input.
 def data(h):
  try:return json.loads(h.rfile.read(int(h.headers.get('Content-Length','0'))) or b'{}')
  except:return {}
-# Resolve the authenticated user from the session cookie and database.
 def session(h):
  j=cookies.SimpleCookie(h.headers.get('Cookie'));sid=j['codo_session'].value if 'codo_session' in j else ''
  with con() as c:r=c.execute('SELECT s.*,u.username,u.display_name,u.is_admin,u.active FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.id=? AND s.expires>?',(sid,int(time.time()))).fetchone()
  return dict(r) if r and r['active'] else None
-# Look up a user’s membership role for a particular list.
 def access(c,uid,lid):return c.execute('SELECT role FROM list_members WHERE list_id=? AND user_id=?',(lid,uid)).fetchone()
-# Return whether a list role permits editing.
 def canwrite(role):return role in ('member','owner')
-# Append a timestamped list/task activity record.
 def activity(c,lid,tid,uid,action,details=''):c.execute('INSERT INTO activity(list_id,task_id,user_id,action,details,created_at) VALUES(?,?,?,?,?,?)',(lid,tid,uid,action,details,int(time.time())))
-# HTTP request handler and its route implementations.
 class H(SimpleHTTPRequestHandler):
  attempts={}
- # Write an HTTP access-log entry.
  def log_message(self,f,*a):print(self.address_string(),f%a)
- # Send a JSON HTTP response with status and optional headers.
  def out(self,x,status=200,extra=None):
   b=json.dumps(x,ensure_ascii=False).encode();self.send_response(status);self.send_header('Content-Type','application/json; charset=utf-8');self.send_header('Content-Length',str(len(b)));[self.send_header(k,v) for k,v in (extra or {}).items()];self.end_headers();self.wfile.write(b)
- # Require a valid session and optionally verify the CSRF token.
  def ctx(self,csrf=False):
   s=session(self)
   if not s:self.out({'error':'Niet aangemeld'},401);return None
   if csrf and not hmac.compare_digest(self.headers.get('X-CSRF-Token',''),s['csrf']):self.out({'error':'Ongeldig CSRF-token'},403);return None
   return s
- # Route GET requests: sessions, tasks, lists, languages, exports, SSE, and static assets.
  def do_GET(self):
   p=urlparse(self.path);path=p.path
   if path=='/api/session':
@@ -176,7 +162,6 @@ class H(SimpleHTTPRequestHandler):
   if STATIC.resolve() not in f.parents:return self.send_error(403)
   if not f.exists():return self.send_error(404)
   b=f.read_bytes();typ={'.html':'text/html; charset=utf-8','.css':'text/css','.js':'text/javascript','.json':'application/json','.png':'image/png','.ico':'image/x-icon'}.get(f.suffix,'application/octet-stream');self.send_response(200);self.send_header('Content-Type',typ);self.send_header('Content-Length',str(len(b)));self.end_headers();self.wfile.write(b)
- # Route POST requests: authentication, settings, creation, bulk actions, and ordering.
  def do_POST(self):
   path=urlparse(self.path).path;x=data(self)
   if path=='/api/login':
@@ -362,7 +347,6 @@ class H(SimpleHTTPRequestHandler):
     if not target:return self.out({'error':'Gebruiker niet gevonden'},404)
     role=x.get('role','member');role=role if role in ('reader','member') else 'member';c.execute('INSERT OR REPLACE INTO list_members VALUES(?,?,?)',(lid,target['id'],role));activity(c,lid,None,uid,'member_added',x.get('username',''));return self.out({'ok':1})
   return self.out({'error':'Niet gevonden'},404)
- # Route PATCH requests for list, task, subtask, member, and user updates.
  def do_PATCH(self):
   s=self.ctx(csrf=True)
   if not s:return
@@ -415,7 +399,6 @@ class H(SimpleHTTPRequestHandler):
     if ks:c.execute('UPDATE users SET '+','.join(k+'=?' for k in ks)+' WHERE id=?',vals+[target])
     return self.out({'ok':1})
   return self.out({'error':'Niet gevonden'},404)
- # Route DELETE requests for users, list memberships, lists, tasks, and trash.
  def do_DELETE(self):
   s=self.ctx(csrf=True)
   if not s:return
