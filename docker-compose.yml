@@ -1,0 +1,12 @@
+services:
+  codo:
+    build: .
+    container_name: co-do
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "18080:8080"
+    volumes:
+      - codo-data:/data
+volumes:
+  codo-data:
