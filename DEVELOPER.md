@@ -25,6 +25,3 @@ Keep the existing `.env`, Docker files, database volume, static icons, manifest 
 
 ## Tests
 Run `python -m py_compile app.py`, `node --check static/app.js`, and `node --check static/i18n.js`. Test list permissions, shared updates across two browsers, language switching, mobile sidebar dismissal, and task CRUD in a staging installation.
-
-## Scope
-This release adds comments and documentation only. It intentionally does not refactor minified JavaScript, change APIs, modify database schema, or claim full browser regression coverage.
