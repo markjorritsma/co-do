@@ -4,6 +4,9 @@
 
 Co-Do helps individuals and small groups organize tasks, collaborate on shared lists, and keep track of what needs to be done. It runs as a web application with a Python backend and SQLite database and is designed for desktop and mobile browsers.
 
+I started this little project as an alternative to Microsoft To-Do which will be discontinued in 2027.
+This app has been completely coded by Microsoft Co-Pilot.
+
 **Current documented release:** v2.7.7
 
 ## Features
