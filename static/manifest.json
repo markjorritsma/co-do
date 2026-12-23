@@ -1,0 +1,12 @@
+{
+  "name": "Co-Do v2.7.7",
+  "short_name": "Co-Do",
+  "start_url": "/",
+  "display": "standalone",
+  "theme_color": "#2563eb",
+  "background_color": "#f4f7fb",
+  "icons": [
+    {"src": "/codo-favicon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
+    {"src": "/codo-favicon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}
+  ]
+}
