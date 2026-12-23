@@ -82,9 +82,6 @@ co-do/
     ├── manifest.json
     └── favicon.ico
 ```
-
-Some installations also contain PWA icons, a service worker, and a translation template. Keep the files supplied with your release together.
-
 ### Configure
 
 Create `.env` in the project root:
@@ -169,8 +166,4 @@ For a practical regression check, test login, task CRUD, sharing permissions, la
 
 ## Contributing
 
-Bug reports, feature suggestions, documentation improvements, and pull requests are welcome if the repository owner enables contributions. Please describe the affected version, steps to reproduce, expected behavior, and relevant browser or Docker logs. Remove credentials and personal data from reports.
-
-## License
-
-**No license is declared in this README.** Add a `LICENSE` file and update this section if you intend to grant public reuse or modification rights. A public GitHub repository does not automatically mean its contents are open source.
+Bug reports, feature suggestions, documentation improvements, and pull requests are welcome. Please describe the affected version, steps to reproduce, expected behavior, and relevant browser or Docker logs. Remove credentials and personal data from reports.
