@@ -5,13 +5,17 @@ from http import cookies
 from urllib.parse import urlparse,parse_qs
 DB=os.getenv('CODO_DB',str(Path(__file__).parent/'data'/'codo.db'));PORT=int(os.getenv('CODO_PORT','8080'));STATIC=Path(__file__).parent/'static'
 ADMIN=os.getenv('CODO_ADMIN_USER','admin');ADMINPW=os.getenv('CODO_ADMIN_PASSWORD','ChangeThisImmediately!');Path(DB).parent.mkdir(parents=True,exist_ok=True)
+# Open the SQLite database with foreign-key enforcement and WAL mode.
 def con():
  c=sqlite3.connect(DB);c.row_factory=sqlite3.Row;c.execute('PRAGMA foreign_keys=ON');c.execute('PRAGMA journal_mode=WAL');return c
+# Hash a password using a random salt and PBKDF2.
 def phash(p,s=None):
  s=s or secrets.token_hex(16);return s+'$'+hashlib.pbkdf2_hmac('sha256',p.encode(),s.encode(),240000).hex()
+# Compare a password against its stored hash.
 def pcheck(p,h):
  try:s,x=h.split('$');return hmac.compare_digest(x,hashlib.pbkdf2_hmac('sha256',p.encode(),s.encode(),240000).hex())
  except:return False
+# Create and migrate application tables and database triggers.
 def init():
  with con() as c:
   c.executescript('''CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,username TEXT UNIQUE NOT NULL,display_name TEXT NOT NULL,password_hash TEXT NOT NULL,is_admin INTEGER DEFAULT 0,active INTEGER DEFAULT 1,created_at INTEGER NOT NULL);
@@ -43,26 +47,35 @@ CREATE INDEX IF NOT EXISTS idx_tasks_list ON tasks(list_id);CREATE INDEX IF NOT 
   if 'deleted_at' not in lcols:c.execute('ALTER TABLE lists ADD COLUMN deleted_at INTEGER')
   if not c.execute('SELECT 1 FROM users').fetchone():
    n=int(time.time());u=c.execute('INSERT INTO users(username,display_name,password_hash,is_admin,created_at) VALUES(?,?,?,?,?)',(ADMIN,ADMIN,phash(ADMINPW),1,n)).lastrowid;l=c.execute('INSERT INTO lists(name,owner_id,created_at) VALUES(?,?,?)',('Taken',u,n)).lastrowid;c.execute('INSERT INTO list_members VALUES(?,?,?)',(l,u,'owner'))
+# Parse a JSON request body.
 def data(h):
  try:return json.loads(h.rfile.read(int(h.headers.get('Content-Length','0'))) or b'{}')
  except:return {}
+# Validate the login session cookie.
 def session(h):
  j=cookies.SimpleCookie(h.headers.get('Cookie'));sid=j['codo_session'].value if 'codo_session' in j else ''
  with con() as c:r=c.execute('SELECT s.*,u.username,u.display_name,u.is_admin,u.active FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.id=? AND s.expires>?',(sid,int(time.time()))).fetchone()
  return dict(r) if r and r['active'] else None
+# Look up a user's list membership.
 def access(c,uid,lid):return c.execute('SELECT role FROM list_members WHERE list_id=? AND user_id=?',(lid,uid)).fetchone()
+# Check whether a role permits editing.
 def canwrite(role):return role in ('member','owner')
+# Record an audit event.
 def activity(c,lid,tid,uid,action,details=''):c.execute('INSERT INTO activity(list_id,task_id,user_id,action,details,created_at) VALUES(?,?,?,?,?,?)',(lid,tid,uid,action,details,int(time.time())))
 class H(SimpleHTTPRequestHandler):
  attempts={}
+ # Log HTTP requests.
  def log_message(self,f,*a):print(self.address_string(),f%a)
+ # Send a JSON HTTP response.
  def out(self,x,status=200,extra=None):
   b=json.dumps(x,ensure_ascii=False).encode();self.send_response(status);self.send_header('Content-Type','application/json; charset=utf-8');self.send_header('Content-Length',str(len(b)));[self.send_header(k,v) for k,v in (extra or {}).items()];self.end_headers();self.wfile.write(b)
+ # Check authentication and optional CSRF protection.
  def ctx(self,csrf=False):
   s=session(self)
   if not s:self.out({'error':'Niet aangemeld'},401);return None
   if csrf and not hmac.compare_digest(self.headers.get('X-CSRF-Token',''),s['csrf']):self.out({'error':'Ongeldig CSRF-token'},403);return None
   return s
+ # Handle authenticated reads, downloads and static files.
  def do_GET(self):
   p=urlparse(self.path);path=p.path
   if path=='/api/session':
@@ -109,7 +122,7 @@ class H(SimpleHTTPRequestHandler):
      fd,tmp=tempfile.mkstemp(prefix='codo-',suffix='.db');os.close(fd)
      try:
       dst=sqlite3.connect(tmp);c.backup(dst);dst.close();b=Path(tmp).read_bytes()
-      self.send_response(200);self.send_header('Content-Type','application/x-sqlite3');self.send_header('Content-Disposition','attachment; filename="codo-v2.7.5-backup.db"');self.send_header('Content-Length',str(len(b)));self.end_headers();return self.wfile.write(b)
+      self.send_response(200);self.send_header('Content-Type','application/x-sqlite3');self.send_header('Content-Disposition','attachment; filename="codo-v2.7.10-backup.db"');self.send_header('Content-Length',str(len(b)));self.end_headers();return self.wfile.write(b)
      finally:
       try:os.unlink(tmp)
       except OSError:pass
@@ -162,6 +175,7 @@ class H(SimpleHTTPRequestHandler):
   if STATIC.resolve() not in f.parents:return self.send_error(403)
   if not f.exists():return self.send_error(404)
   b=f.read_bytes();typ={'.html':'text/html; charset=utf-8','.css':'text/css','.js':'text/javascript','.json':'application/json','.png':'image/png','.ico':'image/x-icon'}.get(f.suffix,'application/octet-stream');self.send_response(200);self.send_header('Content-Type',typ);self.send_header('Content-Length',str(len(b)));self.end_headers();self.wfile.write(b)
+ # Handle creation, authentication and application actions.
  def do_POST(self):
   path=urlparse(self.path).path;x=data(self)
   if path=='/api/login':
@@ -347,6 +361,7 @@ class H(SimpleHTTPRequestHandler):
     if not target:return self.out({'error':'Gebruiker niet gevonden'},404)
     role=x.get('role','member');role=role if role in ('reader','member') else 'member';c.execute('INSERT OR REPLACE INTO list_members VALUES(?,?,?)',(lid,target['id'],role));activity(c,lid,None,uid,'member_added',x.get('username',''));return self.out({'ok':1})
   return self.out({'error':'Niet gevonden'},404)
+ # Update records after authorization.
  def do_PATCH(self):
   s=self.ctx(csrf=True)
   if not s:return
@@ -399,6 +414,7 @@ class H(SimpleHTTPRequestHandler):
     if ks:c.execute('UPDATE users SET '+','.join(k+'=?' for k in ks)+' WHERE id=?',vals+[target])
     return self.out({'ok':1})
   return self.out({'error':'Niet gevonden'},404)
+ # Handle deletion, trash and membership removal.
  def do_DELETE(self):
   s=self.ctx(csrf=True)
   if not s:return
