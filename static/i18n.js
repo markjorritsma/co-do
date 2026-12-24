@@ -110,6 +110,8 @@ function close(){sidebar.classList.remove('open');sync()}
  document.addEventListener('keydown',event=>{if(event.key==='Escape'&&mobile()&&sidebar.classList.contains('open')){close();menu.focus()}});
  menu.addEventListener('click',()=>queueMicrotask(sync));
  sidebar.addEventListener('click',event=>{if(event.target.closest('[data-v]'))queueMicrotask(sync)});
- window.addEventListener('resize',sync);
+ /* Synchronize the backdrop after any sidebar state change. */
+   new MutationObserver(sync).observe(sidebar,{attributes:true,attributeFilter:['class']});
+   window.addEventListener('resize',sync);
  sync();
 })();

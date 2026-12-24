@@ -55,3 +55,49 @@
  .codoSidebarBackdrop.visible{display:block;position:fixed;inset:0;z-index:29;background:rgba(15,23,42,.38)}
  #quick{z-index:12}
 }
+
+/* v2.7.9: Keep task entry at the bottom of the mobile viewport while the
+   task list scrolls. The sidebar/backdrop stack (z-index 32/29) stays above it. */
+@media(max-width:720px){
+  main{padding-bottom:calc(100px + env(safe-area-inset-bottom,0px))}
+  #quick{
+    position:fixed;
+    bottom:0;
+    left:0;
+    right:0;
+    z-index:12;
+    display:grid;
+    grid-template-columns:minmax(0,1fr) auto;
+    align-items:center;
+    margin:0;
+    padding:10px 18px calc(10px + env(safe-area-inset-bottom,0px));
+    background:#f4f7fb;
+    border-top:1px solid var(--line);
+    box-shadow:0 -5px 18px rgba(0,0,0,.08);
+  }
+  #quick #qt{min-width:0}
+  .codoSidebarBackdrop:not(.visible){display:none!important;pointer-events:none!important}
+}
+@media(max-width:720px) and (prefers-color-scheme:dark){#quick{background:#0f172a}}
+
+/* Co-Do v2.7.10: Keep the desktop task composer visible during scrolling.
+   The sidebar occupies 330px; the remaining content has a 1050px maximum
+   width and 28px padding. These offsets align the bar with the main column,
+   rather than covering the sidebar. The task dialog (modal top layer) stays above. */
+@media(min-width:721px){
+ main{padding-bottom:115px}
+ #quick{
+  position:fixed;
+  bottom:0;
+  left:calc(330px + max(28px, (100vw - 330px - 1050px) / 2 + 28px));
+  right:max(28px, (100vw - 330px - 1050px) / 2 + 28px);
+  z-index:12;
+  margin:0;
+  padding:12px 0 calc(12px + env(safe-area-inset-bottom,0px));
+  background:#f4f7fb;
+  border-top:1px solid var(--line);
+  box-shadow:0 -6px 18px rgba(0,0,0,.06);
+ }
+}
+/* Match the dark interface without affecting mobile sidebar stacking. */
+@media(min-width:721px) and (prefers-color-scheme:dark){#quick{background:#0f172a}}
